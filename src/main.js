@@ -27,8 +27,9 @@ const state = {
 	route: null, // { pts:[[lat,lon]], cum:[m], total }
 	dist: 0,
 	speedKmh: Number( localStorage.getItem( 'vrbike.speed' ) || 18 ),
-	eyeHeight: Number( localStorage.getItem( 'vrbike.eye' ) || 3 ),
+	eyeHeight: Number( localStorage.getItem( 'vrbike.eye2' ) || 12 ),
 	paused: true,
+	debug: '',
 	heading: 0,
 	groundH: null,
 	eyeH: 0,
@@ -161,7 +162,9 @@ function drawHud( attribution ) {
 	c.fillText( state.paused ? 'TAUKO  (A/X = jatka)' : 'Oikea tatti: nopeus · Vasen: korkeus · A/X: tauko', 40, 175 );
 	c.fillStyle = '#cfd8e3';
 	c.font = '26px system-ui, sans-serif';
-	c.fillText( attribution.slice( 0, 70 ), 40, 228 );
+	c.fillText( ( state.debug || '' ).slice( 0, 75 ), 40, 215 );
+	c.font = '20px system-ui, sans-serif';
+	c.fillText( attribution.slice( 0, 90 ), 40, 245 );
 	hudTex.needsUpdate = true;
 }
 
@@ -184,6 +187,9 @@ function startTiles( apiKey ) {
 	tiles.registerPlugin( new UnloadTilesPlugin() );
 	tiles.registerPlugin( new TilesFadePlugin() );
 	tiles.errorTarget = Number( $( 'quality' ).value );
+	// Oletusvälimuisti (0,4 Gt) täyttyy kaupungeissa nopeasti, jolloin tarkemmat tiilet eivät lataudu
+	tiles.lruCache.minBytesSize = 0.9 * 2 ** 30;
+	tiles.lruCache.maxBytesSize = 1.2 * 2 ** 30;
 	tiles.group.matrixAutoUpdate = false;
 	tiles.addEventListener( 'load-error', e => setStatus( 'Tiilien lataus epäonnistui: ' + ( e.error?.message || e.error ) + ' – tarkista API-avain ja että Map Tiles API on käytössä.', true ) );
 	scene.add( tiles.group );
@@ -242,7 +248,7 @@ function readGamepads( dt ) {
 	}
 }
 function setSpeed( v ) { state.speedKmh = Math.max( 0, Math.min( 60, v ) ); $( 'speed' ).value = state.speedKmh; $( 'speedVal' ).textContent = state.speedKmh.toFixed( 0 ); localStorage.setItem( 'vrbike.speed', state.speedKmh ); }
-function setEye( v ) { state.eyeHeight = Math.max( 1.5, Math.min( 300, v ) ); $( 'eye' ).value = state.eyeHeight; $( 'eyeVal' ).textContent = state.eyeHeight.toFixed( 0 ); localStorage.setItem( 'vrbike.eye', state.eyeHeight ); }
+function setEye( v ) { state.eyeHeight = Math.max( 1.5, Math.min( 300, v ) ); $( 'eye' ).value = state.eyeHeight; $( 'eyeVal' ).textContent = state.eyeHeight.toFixed( 0 ); localStorage.setItem( 'vrbike.eye2', state.eyeHeight ); }
 function togglePause() { if ( state.route ) state.paused = ! state.paused; updatePauseBtn(); }
 function updatePauseBtn() { $( 'pause' ).textContent = state.paused ? '▶ Aja' : '⏸ Tauko'; }
 
@@ -403,6 +409,12 @@ renderer.setAnimationLoop( () => {
 		$( 'stats' ).textContent = state.route
 			? `${state.speedKmh.toFixed( 0 )} km/h · ${( state.dist / 1000 ).toFixed( 2 )} / ${( state.route.total / 1000 ).toFixed( 2 )} km`
 			: '';
+		if ( tiles ) {
+			const rt = tiles.lruCache.resourceTracker || tiles.getResourceTracker?.();
+			const mb = rt ? ( rt.getTotalBytes() / 2 ** 20 ).toFixed( 0 ) : '?';
+			state.debug = `Tiiliä ${tiles.visibleTiles.size} näkyvissä, ${tiles.stats.downloading} latautumassa · muisti ${mb} Mt${tiles.lruCache.isFull() ? ' (TÄYSI)' : ''} · maa ${state.groundH === null ? 'EI LÖYDY' : 'ok'} · korkeus ${state.eyeH.toFixed( 0 )} m`;
+			$( 'debug' ).textContent = state.debug;
+		}
 		if ( hud.visible ) drawHud( attr );
 	}
 
