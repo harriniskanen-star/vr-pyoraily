@@ -222,8 +222,9 @@ function sampleGround() {
 	if ( state.groundH !== null ) {
 		// Ohitetaan puut, sillat ym. selvästi nykyisen tason yläpuolella
 		const limit = state.groundH - state.eyeH + 8;
-		hit = hits.find( x => x.point.y < limit ) || null;
-		if ( ! hit ) return;
+		// Jos kaikki osumat ovat ylempänä (esim. karkea tiili antoi liian matalan arvion), maa on oikeasti ylempänä:
+		// otetaan alin pinta.
+		hit = hits.find( x => x.point.y < limit ) || hits[ hits.length - 1 ];
 	}
 	const g = state.eyeH + hit.point.y;
 	state.groundH = state.groundH === null ? g : THREE.MathUtils.lerp( state.groundH, g, 0.35 );
