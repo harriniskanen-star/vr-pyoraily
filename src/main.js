@@ -458,7 +458,7 @@ renderer.setAnimationLoop( () => {
 			? `${state.speedKmh.toFixed( 0 )} km/h · ${( state.dist / 1000 ).toFixed( 2 )} / ${( state.route.total / 1000 ).toFixed( 2 )} km`
 			: '';
 		if ( isSV() ) {
-			state.debug = `Street View: ${sv.panos.length} kuvaa reitillä, ${[ ...sv.cache.values() ].filter( e => e.ready ).length} ladattu · kuva ${sv.panos.length ? sv.indexAt( state.dist ) + 1 : 0} · ohitettu ${[ ...sv.cache.values() ].filter( e => e.skip ).length}${sv.lastError ? ' · virhe: ' + sv.lastError : ''}`;
+			state.debug = `Street View: ${sv.panos.length} kuvaa reitillä, ${[ ...sv.cache.values() ].filter( e => e.ready ).length} ladattu · kuva ${sv.panos.length ? sv.indexAt( state.dist ) + 1 : 0} (näkyy ${sv.current ? sv.panos.findIndex( p => p.id === sv.current.id ) + 1 : 0}) · ohitettu ${[ ...sv.cache.values() ].filter( e => e.skip ).length}${sv.lastError ? ' · virhe: ' + sv.lastError : ''}`;
 			$( 'debug' ).textContent = state.debug;
 		} else if ( tiles ) {
 			const rt = tiles.lruCache.resourceTracker || tiles.getResourceTracker?.();

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 
 const API = 'https://tile.googleapis.com/v1';
 const DEG = Math.PI / 180;
-const RADIUS = 60;
+const RADIUS = 35;
 const Y_AXIS = new THREE.Vector3( 0, 1, 0 );
 
 export class StreetView {
@@ -147,12 +147,12 @@ export class StreetView {
 		// Esilataus: kolme seuraavaa, vapautetaan kaukana takana olevat
 		// Ladataan järjestyksessä: korkeintaan kaksi kerrallaan, ohitetut eivät laske
 		let busy = 0, wanted = 0;
-		for ( let i = idx; i < this.panos.length && wanted < 4; i ++ ) {
+		for ( let i = idx; i < this.panos.length && wanted < 8; i ++ ) {
 			const have = this.cache.get( this.panos[ i ].id );
 			if ( have?.skip ) continue;
 			wanted ++;
 			if ( have ) { if ( ! have.ready && ! have.error ) busy ++; continue; }
-			if ( busy >= 2 ) break;
+			if ( busy >= 4 ) break;
 			this.load( this.panos[ i ].id ); busy ++;
 		}
 		for ( const [ id, e ] of this.cache ) {
@@ -191,7 +191,7 @@ export class StreetView {
 			// Kuvan keskikohta osoittaa panoraaman heading-suuntaan
 			m.rotation.set( 0, - ( ( e.meta.heading || 0 ) + 90 ) * DEG, 0 );
 			// Pieni liuku eteenpäin antaa liikkeen tunnun panoraamien välillä
-			const ahead = Math.max( 0, Math.min( 12, dist - ( e.s || 0 ) ) ) * 0.5;
+			const ahead = Math.max( 0, Math.min( 20, dist - ( e.s || 0 ) ) ) * 0.9;
 			m.position.set( 0, 0, ahead );
 			m.position.applyAxisAngle( Y_AXIS, - heading );
 		}
