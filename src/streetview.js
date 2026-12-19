@@ -94,6 +94,8 @@ export class StreetView {
 			const meta = await mres.json();
 			if ( ! mres.ok ) throw new Error( meta.error?.message || 'metadata ' + mres.status );
 			entry.meta = meta;
+			// Ohitetaan käyttäjien omat 360-kuvat (sisätilat, monumenttien alta jne.), käytetään vain Googlen autokuvia
+			if ( ! /google/i.test( meta.copyright || '' ) ) { entry.skip = true; return; }
 			const scale = 2 ** ( 5 - this.zoom );
 			const w = Math.round( meta.imageWidth / scale ), h = Math.round( meta.imageHeight / scale );
 			const tw = meta.tileWidth || 512, th = meta.tileHeight || 512;
@@ -139,7 +141,7 @@ export class StreetView {
 		const idx = this.indexAt( dist );
 
 		// Esilataus: kolme seuraavaa, vapautetaan kaukana takana olevat
-		for ( let i = idx; i < Math.min( this.panos.length, idx + 4 ); i ++ ) this.load( this.panos[ i ].id );
+		for ( let i = idx; i < Math.min( this.panos.length, idx + 6 ); i ++ ) this.load( this.panos[ i ].id );
 		for ( const [ id, e ] of this.cache ) {
 			const i = this.panos.findIndex( p => p.id === id );
 			if ( i < idx - 2 && e !== this.current && e !== this.previous ) { this.disposeEntry( e ); this.cache.delete( id ); }
@@ -147,7 +149,7 @@ export class StreetView {
 
 		// Vaihdetaan uusimpaan valmiiseen panoraamaan, jonka kohdalla ollaan
 		let target = null;
-		for ( let i = idx; i >= Math.max( 0, idx - 3 ); i -- ) {
+		for ( let i = idx; i >= Math.max( 0, idx - 8 ); i -- ) {
 			const e = this.cache.get( this.panos[ i ].id );
 			if ( e?.ready ) { target = e; target.s = this.panos[ i ].s; break; }
 		}
