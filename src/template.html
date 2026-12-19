@@ -31,7 +31,8 @@
   <h1>🚴 VR-pyöräily 3D-kartalla</h1>
   <h2>1. Google API -avain</h2>
   <input id="key" type="password" placeholder="AIza…" autocomplete="off">
-  <button id="saveKey">Tallenna avain</button>
+  <div class="row"><button id="saveKey">Tallenna avain</button><button id="shareKey">Kopioi Quest-linkki</button></div>
+  <input id="shareOut" type="text" readonly style="display:none;margin-top:6px">
   <div><small>Avain tallentuu vain tähän selaimeen. Tarvitaan Map Tiles API (ja reittihakuun Routes API).</small></div>
 
   <h2>2. Reitti</h2>

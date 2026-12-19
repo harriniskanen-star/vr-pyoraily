@@ -277,7 +277,22 @@ $( 'quality' ).addEventListener( 'input', e => { $( 'qualityVal' ).textContent =
 $( 'pause' ).addEventListener( 'click', togglePause );
 $( 'togglePanel' ).addEventListener( 'click', () => $( 'panel' ).classList.toggle( 'hidden' ) );
 
+// Avain voi tulla linkin #key=... -osasta (ei lähde palvelimelle), tallennetaan ja siivotaan osoitteesta
+{
+	const m = location.hash.match( /key=([^&]+)/ );
+	if ( m ) {
+		localStorage.setItem( 'vrbike.key', decodeURIComponent( m[ 1 ] ).trim() );
+		history.replaceState( null, '', location.pathname + location.search );
+	}
+}
 $( 'key' ).value = localStorage.getItem( 'vrbike.key' ) || '';
+$( 'shareKey' ).addEventListener( 'click', async () => {
+	const k = $( 'key' ).value.trim() || localStorage.getItem( 'vrbike.key' );
+	if ( ! k ) { setStatus( 'Syötä ensin avain.', true ); return; }
+	const link = location.origin + location.pathname + '#key=' + encodeURIComponent( k );
+	$( 'shareOut' ).value = link; $( 'shareOut' ).style.display = 'block'; $( 'shareOut' ).select();
+	try { await navigator.clipboard.writeText( link ); setStatus( 'Quest-linkki kopioitu leikepöydälle. Lähetä se itsellesi ja avaa Questin selaimessa.' ); } catch { setStatus( 'Kopioi linkki yllä olevasta kentästä.' ); }
+} );
 $( 'saveKey' ).addEventListener( 'click', () => {
 	const k = $( 'key' ).value.trim();
 	if ( ! k ) return;
