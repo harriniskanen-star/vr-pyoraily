@@ -8,6 +8,16 @@ const DEG = Math.PI / 180;
 const RADIUS = 35;
 const Y_AXIS = new THREE.Vector3( 0, 1, 0 );
 
+function distM( la1, lo1, la2, lo2 ) {
+	const R = 6371008.8, dLa = ( la2 - la1 ) * DEG, dLo = ( lo2 - lo1 ) * DEG;
+	const h = Math.sin( dLa / 2 ) ** 2 + Math.cos( la1 * DEG ) * Math.cos( la2 * DEG ) * Math.sin( dLo / 2 ) ** 2;
+	return 2 * R * Math.asin( Math.sqrt( h ) );
+}
+function bearingDeg( la1, lo1, la2, lo2 ) {
+	const p1 = la1 * DEG, p2 = la2 * DEG, dl = ( lo2 - lo1 ) * DEG;
+	return ( Math.atan2( Math.sin( dl ) * Math.cos( p2 ), Math.cos( p1 ) * Math.sin( p2 ) - Math.sin( p1 ) * Math.cos( p2 ) * Math.cos( dl ) ) / DEG + 360 ) % 360;
+}
+
 export class StreetView {
 
 	constructor( scene ) {
@@ -87,11 +97,47 @@ export class StreetView {
 		};
 		await Promise.all( Array.from( { length: 8 }, worker ) );
 		// Enintään yksi kuva ~12 m välein
+		const google = cand.filter( c => {
+			const m = this.meta.get( c.id );
+			return m && /by: google/i.test( m.copyright || '' ) || m && /google/i.test( m.copyright || '' ) && ! /owner/i.test( m.copyright || '' );
+		} );
+		// Paikataan aukot (esim. nähtävyyksien kohdalla, joissa käyttäjäkuvat peittävät Googlen kuvat)
+		// kulkemalla Googlen kuvien omia naapurilinkkejä pitkin.
+		const filled = [];
+		for ( let k = 0; k < google.length; k ++ ) {
+			const a = google[ k ];
+			filled.push( a );
+			const b = google[ k + 1 ];
+			if ( ! b || b.s - a.s < 25 ) continue;
+			let cur = this.meta.get( a.id ), curS = a.s;
+			const bm = this.meta.get( b.id );
+			for ( let step = 0; step < 20 && cur?.links?.length; step ++ ) {
+				const want = bearingDeg( cur.lat, cur.lng, bm.lat, bm.lng );
+				let best = null, bestD = 60;
+				for ( const l of cur.links ) {
+					const d = Math.abs( ( ( l.heading - want + 540 ) % 360 ) - 180 );
+					if ( d < bestD ) { bestD = d; best = l; }
+				}
+				if ( ! best || seen.has( best.panoId ) ) break;
+				seen.add( best.panoId );
+				let m;
+				try {
+					const r = await fetch( `${API}/streetview/metadata?${this.q()}&panoId=${encodeURIComponent( best.panoId )}` );
+					m = await r.json();
+					if ( ! r.ok ) break;
+				} catch { break; }
+				this.meta.set( best.panoId, m );
+				const toB = distM( m.lat, m.lng, bm.lat, bm.lng );
+				if ( toB < 8 ) break;
+				curS = Math.min( b.s - 5, curS + distM( cur.lat, cur.lng, m.lat, m.lng ) );
+				filled.push( { id: best.panoId, s: curS } );
+				cur = m;
+			}
+		}
+		filled.sort( ( x, y ) => x.s - y.s );
 		this.panos = [];
 		let lastS = - Infinity;
-		for ( const c of cand ) {
-			const m = this.meta.get( c.id );
-			if ( ! m || ! /google/i.test( m.copyright || '' ) || /owner/i.test( m.copyright || '' ) && ! /by: google/i.test( m.copyright ) ) continue;
+		for ( const c of filled ) {
 			if ( c.s - lastS < 12 ) continue;
 			lastS = c.s;
 			this.panos.push( c );
