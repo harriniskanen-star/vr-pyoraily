@@ -5,7 +5,7 @@ import * as THREE from 'three';
 
 const API = 'https://tile.googleapis.com/v1';
 const DEG = Math.PI / 180;
-const RADIUS = 40;
+const RADIUS = 60;
 const Y_AXIS = new THREE.Vector3( 0, 1, 0 );
 
 export class StreetView {
@@ -65,9 +65,13 @@ export class StreetView {
 		}
 		const seen = new Set();
 		this.panos = [];
+		// Enintään yksi kuva ~15 m välein: kevyempi ladata, liike pysyy silti tasaisena
+		let lastS = - Infinity;
 		ids.forEach( ( id, i ) => {
 			if ( ! id || seen.has( id ) ) return;
 			seen.add( id );
+			if ( samples[ i ].s - lastS < 15 ) return;
+			lastS = samples[ i ].s;
 			this.panos.push( { id, s: samples[ i ].s } );
 		} );
 		return this.panos.length;
@@ -141,7 +145,16 @@ export class StreetView {
 		const idx = this.indexAt( dist );
 
 		// Esilataus: kolme seuraavaa, vapautetaan kaukana takana olevat
-		for ( let i = idx; i < Math.min( this.panos.length, idx + 6 ); i ++ ) this.load( this.panos[ i ].id );
+		// Ladataan järjestyksessä: korkeintaan kaksi kerrallaan, ohitetut eivät laske
+		let busy = 0, wanted = 0;
+		for ( let i = idx; i < this.panos.length && wanted < 4; i ++ ) {
+			const have = this.cache.get( this.panos[ i ].id );
+			if ( have?.skip ) continue;
+			wanted ++;
+			if ( have ) { if ( ! have.ready && ! have.error ) busy ++; continue; }
+			if ( busy >= 2 ) break;
+			this.load( this.panos[ i ].id ); busy ++;
+		}
 		for ( const [ id, e ] of this.cache ) {
 			const i = this.panos.findIndex( p => p.id === id );
 			if ( i < idx - 2 && e !== this.current && e !== this.previous ) { this.disposeEntry( e ); this.cache.delete( id ); }
@@ -152,6 +165,13 @@ export class StreetView {
 		for ( let i = idx; i >= Math.max( 0, idx - 8 ); i -- ) {
 			const e = this.cache.get( this.panos[ i ].id );
 			if ( e?.ready ) { target = e; target.s = this.panos[ i ].s; break; }
+		}
+		if ( ! target && ! this.current ) {
+			// Alussa: näytetään ensimmäinen valmis kuva, vaikka se olisi hieman edempänä
+			for ( let i = idx; i < Math.min( this.panos.length, idx + 8 ); i ++ ) {
+				const e = this.cache.get( this.panos[ i ].id );
+				if ( e?.ready ) { target = e; target.s = this.panos[ i ].s; break; }
+			}
 		}
 		if ( target && target !== this.current ) {
 			if ( this.previous && this.previous !== target ) this.previous.mesh.visible = false;
