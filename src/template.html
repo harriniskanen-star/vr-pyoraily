@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VR-pyöräily 3D-kartalla</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#a9c8e8;font-family:system-ui,sans-serif}
+  canvas{display:block}
+  #panel{position:absolute;top:12px;left:12px;width:340px;max-height:calc(100% - 90px);overflow:auto;background:rgba(15,25,35,.88);color:#eef;padding:14px 16px;border-radius:12px;font-size:14px;line-height:1.35}
+  #panel.hidden{display:none}
+  #panel h1{font-size:17px;margin:0 0 8px}
+  #panel h2{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:#9bc;margin:14px 0 6px}
+  input[type=text],input[type=password],select{width:100%;box-sizing:border-box;padding:7px;border-radius:6px;border:1px solid #456;background:#0c1620;color:#fff;font-size:14px;margin-bottom:6px}
+  input[type=range]{width:100%}
+  button{padding:7px 12px;border-radius:6px;border:0;background:#3d7bd9;color:#fff;font-size:14px;cursor:pointer}
+  button:hover{background:#5590ea}
+  .row{display:flex;gap:6px}.row>*{flex:1}
+  #status{margin-top:10px;color:#9fe29f;min-height:1.2em}#status.err{color:#ff9a8a}
+  #togglePanel{position:absolute;top:12px;right:12px;background:rgba(15,25,35,.8)}
+  #stats{position:absolute;bottom:70px;left:50%;transform:translateX(-50%);background:rgba(15,25,35,.75);color:#fff;padding:6px 14px;border-radius:8px;font-size:18px;font-weight:600}
+  #stats:empty{display:none}
+  #attrib{position:absolute;bottom:4px;right:8px;color:#fff;font-size:11px;text-shadow:0 0 3px #000;max-width:60%;text-align:right}
+  #logo{position:absolute;bottom:4px;left:8px;color:#fff;font:600 13px system-ui;text-shadow:0 0 3px #000}
+  small{color:#9ab}
+  a{color:#9cf}
+</style>
+</head>
+<body>
+<div id="panel">
+  <h1>🚴 VR-pyöräily 3D-kartalla</h1>
+  <h2>1. Google API -avain</h2>
+  <input id="key" type="password" placeholder="AIza…" autocomplete="off">
+  <button id="saveKey">Tallenna avain</button>
+  <div><small>Avain tallentuu vain tähän selaimeen. Tarvitaan Map Tiles API (ja reittihakuun Routes API).</small></div>
+
+  <h2>2. Reitti</h2>
+  <div class="row"><select id="demo"></select><button id="loadDemo" style="flex:0 0 auto">Lataa</button></div>
+  <input id="from" type="text" placeholder="Lähtö, esim. Senaatintori, Helsinki">
+  <input id="to" type="text" placeholder="Määränpää, esim. Kaivopuisto, Helsinki">
+  <button id="routeBtn">Hae pyöräreitti</button>
+  <div style="margin-top:8px"><small>…tai GPX-tiedosto (Strava, Komoot, Garmin):</small><br><input id="gpx" type="file" accept=".gpx,application/gpx+xml"></div>
+
+  <h2>3. Ajo</h2>
+  <label>Nopeus: <b id="speedVal"></b> km/h</label>
+  <input id="speed" type="range" min="0" max="60" step="1">
+  <label>Silmien korkeus maasta: <b id="eyeVal"></b> m</label>
+  <input id="eye" type="range" min="1.5" max="300" step="0.5">
+  <label>Tarkkuus (pienempi = tarkempi, raskaampi): <b id="qualityVal">20</b></label>
+  <input id="quality" type="range" min="6" max="60" step="1" value="20">
+  <button id="pause" style="width:100%;margin-top:6px">▶ Aja</button>
+  <div id="status"></div>
+  <div style="margin-top:10px"><small>Näppäimet: välilyönti = aja/tauko, ↑↓ = nopeus, PgUp/PgDn = korkeus, hiiri = katsele.<br>VR: oikea tatti = nopeus, vasen tatti = korkeus, A/X = tauko.</small></div>
+</div>
+<button id="togglePanel">☰</button>
+<div id="stats"></div>
+<div id="logo">Google</div>
+<div id="attrib"></div>
+<script type="module">/*BUNDLE*/</script>
+</body>
+</html>
