@@ -61,19 +61,41 @@ export class StreetView {
 			const json = await res.json();
 			if ( ! res.ok ) throw new Error( json.error?.message || 'panoIds ' + res.status );
 			ids.push( ...json.panoIds );
-			onProgress?.( Math.min( 1, ( i + 100 ) / samples.length ) );
+			onProgress?.( 0.5 * Math.min( 1, ( i + 100 ) / samples.length ) );
 		}
 		const seen = new Set();
-		this.panos = [];
-		// Enintään yksi kuva ~15 m välein: kevyempi ladata, liike pysyy silti tasaisena
-		let lastS = - Infinity;
+		const cand = [];
 		ids.forEach( ( id, i ) => {
 			if ( ! id || seen.has( id ) ) return;
 			seen.add( id );
-			if ( samples[ i ].s - lastS < 15 ) return;
-			lastS = samples[ i ].s;
-			this.panos.push( { id, s: samples[ i ].s } );
+			cand.push( { id, s: samples[ i ].s } );
 		} );
+		// Haetaan tiedot jokaisesta kuvasta ja pidetään vain Googlen omat katukuvat
+		// (käyttäjien 360-kuvat ovat sisätiloista, monumenttien alta jne.)
+		this.meta = new Map();
+		let done = 0, next = 0;
+		const worker = async () => {
+			while ( next < cand.length ) {
+				const c = cand[ next ++ ];
+				try {
+					const r = await fetch( `${API}/streetview/metadata?${this.q()}&panoId=${encodeURIComponent( c.id )}` );
+					const m = await r.json();
+					if ( r.ok ) this.meta.set( c.id, m );
+				} catch { /* ohitetaan */ }
+				onProgress?.( 0.5 + 0.5 * ( ++ done ) / cand.length );
+			}
+		};
+		await Promise.all( Array.from( { length: 8 }, worker ) );
+		// Enintään yksi kuva ~12 m välein
+		this.panos = [];
+		let lastS = - Infinity;
+		for ( const c of cand ) {
+			const m = this.meta.get( c.id );
+			if ( ! m || ! /google/i.test( m.copyright || '' ) || /owner/i.test( m.copyright || '' ) && ! /by: google/i.test( m.copyright ) ) continue;
+			if ( c.s - lastS < 12 ) continue;
+			lastS = c.s;
+			this.panos.push( c );
+		}
 		return this.panos.length;
 	}
 
@@ -94,9 +116,12 @@ export class StreetView {
 		const entry = { id, ready: false };
 		entry.promise = ( async () => {
 			await this.ensureSession();
-			const mres = await fetch( `${API}/streetview/metadata?${this.q()}&panoId=${encodeURIComponent( id )}` );
-			const meta = await mres.json();
-			if ( ! mres.ok ) throw new Error( meta.error?.message || 'metadata ' + mres.status );
+			let meta = this.meta?.get( id );
+			if ( ! meta ) {
+				const mres = await fetch( `${API}/streetview/metadata?${this.q()}&panoId=${encodeURIComponent( id )}` );
+				meta = await mres.json();
+				if ( ! mres.ok ) throw new Error( meta.error?.message || 'metadata ' + mres.status );
+			}
 			entry.meta = meta;
 			// Ohitetaan käyttäjien omat 360-kuvat (sisätilat, monumenttien alta jne.), käytetään vain Googlen autokuvia
 			if ( ! /google/i.test( meta.copyright || '' ) ) { entry.skip = true; return; }
