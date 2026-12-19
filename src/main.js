@@ -163,7 +163,8 @@ function drawHud( attribution ) {
 	c.fillText( state.paused ? 'TAUKO  (A/X = jatka)' : 'Oikea tatti: nopeus · Vasen: korkeus · A/X: tauko', 40, 175 );
 	c.fillStyle = '#cfd8e3';
 	c.font = '26px system-ui, sans-serif';
-	c.fillText( ( state.debug || '' ).slice( 0, 75 ), 40, 215 );
+	c.font = '22px system-ui, sans-serif';
+	c.fillText( ( state.debug || '' ).slice( 0, 110 ), 30, 215 );
 	c.font = '20px system-ui, sans-serif';
 	c.fillText( attribution.slice( 0, 90 ), 40, 245 );
 	hudTex.needsUpdate = true;
@@ -398,14 +399,15 @@ renderer.setAnimationLoop( () => {
 	}
 
 	if ( tiles ) {
-		const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+		// three.js kopioi XR-pään asennon ja projektion tavalliseen kameraan, joten käytetään aina sitä.
+		if ( ! tiles.cameras.includes( camera ) ) tiles.setCamera( camera );
 		if ( renderer.xr.isPresenting ) {
-			if ( ! tiles.cameras.includes( cam ) ) { tiles.deleteCamera( camera ); tiles.setCamera( cam ); }
-			const vp = cam.cameras?.[ 0 ]?.viewport;
-			tiles.setResolution( cam, vp && vp.z > 0 ? vp.z : 2064, vp && vp.w > 0 ? vp.w : 2208 );
+			const vp = renderer.xr.getCamera().cameras?.[ 0 ]?.viewport;
+			state.res = [ vp && vp.z > 0 ? vp.z : 2064, vp && vp.w > 0 ? vp.w : 2208 ];
+			tiles.setResolution( camera, state.res[ 0 ], state.res[ 1 ] );
 		} else {
-			if ( ! tiles.cameras.includes( camera ) ) { tiles.cameras.slice().forEach( c => tiles.deleteCamera( c ) ); tiles.setCamera( camera ); }
 			tiles.setResolutionFromRenderer( camera, renderer );
+			const v = new THREE.Vector2(); renderer.getDrawingBufferSize( v ); state.res = [ v.x, v.y ];
 		}
 		camera.updateMatrixWorld();
 		tiles.update();
@@ -422,7 +424,7 @@ renderer.setAnimationLoop( () => {
 		if ( tiles ) {
 			const rt = tiles.lruCache.resourceTracker || tiles.getResourceTracker?.();
 			const mb = rt ? ( rt.getTotalBytes() / 2 ** 20 ).toFixed( 0 ) : '?';
-			state.debug = `Tiiliä ${tiles.visibleTiles.size} näkyvissä, ${tiles.stats.downloading} latautumassa · muisti ${mb} Mt${tiles.lruCache.isFull() ? ' (TÄYSI)' : ''} · maa ${state.groundH === null ? 'EI LÖYDY' : 'ok'} · korkeus ${state.eyeH.toFixed( 0 )} m · tarkkuus ${tiles.errorTarget}`;
+			state.debug = `Tiiliä ${tiles.visibleTiles.size} näkyvissä, ${tiles.stats.downloading} latautumassa · muisti ${mb} Mt${tiles.lruCache.isFull() ? ' (TÄYSI)' : ''} · maa ${state.groundH === null ? 'EI LÖYDY' : 'ok'} · korkeus ${state.eyeH.toFixed( 0 )} m · tarkkuus ${tiles.errorTarget} · ${state.res ? state.res.map( Math.round ).join( '×' ) : ''}${renderer.xr.isPresenting ? ' VR' : ''}`;
 			$( 'debug' ).textContent = state.debug;
 		}
 		if ( hud.visible ) drawHud( attr );
