@@ -107,7 +107,8 @@ renderer.setPixelRatio( Math.min( window.devicePixelRatio, 2 ) );
 renderer.setSize( window.innerWidth, window.innerHeight );
 renderer.xr.enabled = true;
 renderer.xr.setReferenceSpaceType( 'local' );
-renderer.xr.setFoveation( 1 );
+renderer.xr.setFoveation( 0.3 );
+renderer.xr.setFramebufferScaleFactor( 1.4 ); // Questin oletus on selvästi natiivia pienempi
 document.body.appendChild( renderer.domElement );
 
 const SKY = new THREE.Color( 0xa9c8e8 );
@@ -192,6 +193,14 @@ function startTiles( apiKey ) {
 	tiles.lruCache.maxBytesSize = 1.2 * 2 ** 30;
 	tiles.group.matrixAutoUpdate = false;
 	tiles.addEventListener( 'load-error', e => setStatus( 'Tiilien lataus epäonnistui: ' + ( e.error?.message || e.error ) + ' – tarkista API-avain ja että Map Tiles API on käytössä.', true ) );
+	// Anisotrooppinen suodatus: tie ja seinät pysyvät terävinä vinosta kulmasta katsottuna
+	const maxAniso = renderer.capabilities.getMaxAnisotropy();
+	tiles.addEventListener( 'load-model', ( { scene: model } ) => {
+		model.traverse( o => {
+			const m = o.material;
+			if ( m && m.map ) { m.map.anisotropy = maxAniso; m.map.needsUpdate = true; }
+		} );
+	} );
 	scene.add( tiles.group );
 	tiles.setCamera( camera );
 }
@@ -392,8 +401,8 @@ renderer.setAnimationLoop( () => {
 		const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
 		if ( renderer.xr.isPresenting ) {
 			if ( ! tiles.cameras.includes( cam ) ) { tiles.deleteCamera( camera ); tiles.setCamera( cam ); }
-			const bl = renderer.xr.getSession()?.renderState.baseLayer;
-			tiles.setResolution( cam, bl ? bl.framebufferWidth / 2 : 1680, bl ? bl.framebufferHeight : 1760 );
+			const vp = cam.cameras?.[ 0 ]?.viewport;
+			tiles.setResolution( cam, vp && vp.z > 0 ? vp.z : 2064, vp && vp.w > 0 ? vp.w : 2208 );
 		} else {
 			if ( ! tiles.cameras.includes( camera ) ) { tiles.cameras.slice().forEach( c => tiles.deleteCamera( c ) ); tiles.setCamera( camera ); }
 			tiles.setResolutionFromRenderer( camera, renderer );
@@ -413,7 +422,7 @@ renderer.setAnimationLoop( () => {
 		if ( tiles ) {
 			const rt = tiles.lruCache.resourceTracker || tiles.getResourceTracker?.();
 			const mb = rt ? ( rt.getTotalBytes() / 2 ** 20 ).toFixed( 0 ) : '?';
-			state.debug = `Tiiliä ${tiles.visibleTiles.size} näkyvissä, ${tiles.stats.downloading} latautumassa · muisti ${mb} Mt${tiles.lruCache.isFull() ? ' (TÄYSI)' : ''} · maa ${state.groundH === null ? 'EI LÖYDY' : 'ok'} · korkeus ${state.eyeH.toFixed( 0 )} m`;
+			state.debug = `Tiiliä ${tiles.visibleTiles.size} näkyvissä, ${tiles.stats.downloading} latautumassa · muisti ${mb} Mt${tiles.lruCache.isFull() ? ' (TÄYSI)' : ''} · maa ${state.groundH === null ? 'EI LÖYDY' : 'ok'} · korkeus ${state.eyeH.toFixed( 0 )} m · tarkkuus ${tiles.errorTarget}`;
 			$( 'debug' ).textContent = state.debug;
 		}
 		if ( hud.visible ) drawHud( attr );
