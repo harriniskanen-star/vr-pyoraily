@@ -128,7 +128,7 @@ export class StreetView {
 			entry.mesh = mesh;
 			this.group.add( mesh );
 			entry.ready = true;
-		} )().catch( err => { entry.error = err; console.warn( 'Street View', id, err ); } );
+		} )().catch( err => { entry.error = err; entry.skip = true; this.lastError = String( err.message || err ); console.warn( 'Street View', id, err ); } );
 		this.cache.set( id, entry );
 		return entry;
 	}
