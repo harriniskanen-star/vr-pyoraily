@@ -1,0 +1,185 @@
+// Street View -tila: Googlen Map Tiles API:n Street View -panoraamat reitin varrelta.
+// Jokainen panoraama piirretään pallon sisäpinnalle. Pallo liukuu hieman eteenpäin,
+// ja seuraavaan panoraamaan vaihdetaan ristihäivytyksellä.
+import * as THREE from 'three';
+
+const API = 'https://tile.googleapis.com/v1';
+const DEG = Math.PI / 180;
+const RADIUS = 40;
+const Y_AXIS = new THREE.Vector3( 0, 1, 0 );
+
+export class StreetView {
+
+	constructor( scene ) {
+		this.group = new THREE.Group();
+		this.group.visible = false;
+		scene.add( this.group );
+		this.key = null;
+		this.session = null;
+		this.sessionExpiry = 0;
+		this.zoom = 3;
+		this.panos = []; // [{ id, s }]
+		this.cache = new Map(); // id -> { meta, texture, mesh, promise }
+		this.current = null;
+		this.previous = null;
+		this.fade = 1;
+		this.copyright = '';
+	}
+
+	async ensureSession() {
+		if ( this.session && Date.now() < this.sessionExpiry - 60000 ) return this.session;
+		const res = await fetch( `${API}/createSession?key=${encodeURIComponent( this.key )}`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify( { mapType: 'streetview', language: 'fi-FI', region: 'FI' } ),
+		} );
+		const json = await res.json();
+		if ( ! res.ok ) throw new Error( json.error?.message || 'createSession ' + res.status );
+		this.session = json.session;
+		this.sessionExpiry = json.expiry ? Number( json.expiry ) * 1000 : Date.now() + 3600e3;
+		return this.session;
+	}
+
+	q() { return `session=${encodeURIComponent( this.session )}&key=${encodeURIComponent( this.key )}`; }
+
+	// Etsii panoraamat reitin varrelta 8 m välein (100 pistettä per pyyntö)
+	async prepareRoute( key, route, pointAt, onProgress ) {
+		this.key = key;
+		this.clear();
+		await this.ensureSession();
+		const step = 8;
+		const samples = [];
+		for ( let s = 0; s <= route.total; s += step ) samples.push( { s, p: pointAt( route, s ) } );
+		const ids = [];
+		for ( let i = 0; i < samples.length; i += 100 ) {
+			const chunk = samples.slice( i, i + 100 );
+			const res = await fetch( `${API}/streetview/panoIds?${this.q()}`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify( { locations: chunk.map( c => ( { lat: c.p[ 0 ], lng: c.p[ 1 ] } ) ), radius: 20 } ),
+			} );
+			const json = await res.json();
+			if ( ! res.ok ) throw new Error( json.error?.message || 'panoIds ' + res.status );
+			ids.push( ...json.panoIds );
+			onProgress?.( Math.min( 1, ( i + 100 ) / samples.length ) );
+		}
+		const seen = new Set();
+		this.panos = [];
+		ids.forEach( ( id, i ) => {
+			if ( ! id || seen.has( id ) ) return;
+			seen.add( id );
+			this.panos.push( { id, s: samples[ i ].s } );
+		} );
+		return this.panos.length;
+	}
+
+	clear() {
+		for ( const e of this.cache.values() ) this.disposeEntry( e );
+		this.cache.clear();
+		this.panos = [];
+		this.current = this.previous = null;
+	}
+
+	disposeEntry( e ) {
+		if ( e.mesh ) { this.group.remove( e.mesh ); e.mesh.geometry.dispose(); e.mesh.material.dispose(); }
+		e.texture?.dispose();
+	}
+
+	load( id ) {
+		if ( this.cache.has( id ) ) return this.cache.get( id );
+		const entry = { id, ready: false };
+		entry.promise = ( async () => {
+			await this.ensureSession();
+			const mres = await fetch( `${API}/streetview/metadata?${this.q()}&panoId=${encodeURIComponent( id )}` );
+			const meta = await mres.json();
+			if ( ! mres.ok ) throw new Error( meta.error?.message || 'metadata ' + mres.status );
+			entry.meta = meta;
+			const scale = 2 ** ( 5 - this.zoom );
+			const w = Math.round( meta.imageWidth / scale ), h = Math.round( meta.imageHeight / scale );
+			const tw = meta.tileWidth || 512, th = meta.tileHeight || 512;
+			const canvas = document.createElement( 'canvas' );
+			canvas.width = w; canvas.height = h;
+			const ctx = canvas.getContext( '2d' );
+			const jobs = [];
+			for ( let y = 0; y < Math.ceil( h / th ); y ++ ) {
+				for ( let x = 0; x < Math.ceil( w / tw ); x ++ ) {
+					const url = `${API}/streetview/tiles/${this.zoom}/${x}/${y}?${this.q()}&panoId=${encodeURIComponent( id )}`;
+					jobs.push( fetch( url ).then( r => r.ok ? r.blob() : null ).then( b => b && createImageBitmap( b ) )
+						.then( img => { if ( img ) { ctx.drawImage( img, x * tw, y * th ); img.close?.(); } } ).catch( () => {} ) );
+				}
+			}
+			await Promise.all( jobs );
+			const tex = new THREE.CanvasTexture( canvas );
+			tex.colorSpace = THREE.SRGBColorSpace;
+			tex.anisotropy = 4;
+			entry.texture = tex;
+			const geo = new THREE.SphereGeometry( RADIUS, 96, 48 );
+			geo.scale( - 1, 1, 1 );
+			const mat = new THREE.MeshBasicMaterial( { map: tex, transparent: true, opacity: 0, fog: false, depthWrite: false } );
+			const mesh = new THREE.Mesh( geo, mat );
+			mesh.visible = false;
+			mesh.renderOrder = - 1;
+			entry.mesh = mesh;
+			this.group.add( mesh );
+			entry.ready = true;
+		} )().catch( err => { entry.error = err; console.warn( 'Street View', id, err ); } );
+		this.cache.set( id, entry );
+		return entry;
+	}
+
+	indexAt( dist ) {
+		let idx = 0;
+		for ( let i = 0; i < this.panos.length; i ++ ) if ( this.panos[ i ].s <= dist + 4 ) idx = i; else break;
+		return idx;
+	}
+
+	// heading = pyöräilijän ajosuunta radiaaneina (myötäpäivään pohjoisesta)
+	update( dist, heading, dt ) {
+		if ( ! this.panos.length ) return;
+		const idx = this.indexAt( dist );
+
+		// Esilataus: kolme seuraavaa, vapautetaan kaukana takana olevat
+		for ( let i = idx; i < Math.min( this.panos.length, idx + 4 ); i ++ ) this.load( this.panos[ i ].id );
+		for ( const [ id, e ] of this.cache ) {
+			const i = this.panos.findIndex( p => p.id === id );
+			if ( i < idx - 2 && e !== this.current && e !== this.previous ) { this.disposeEntry( e ); this.cache.delete( id ); }
+		}
+
+		// Vaihdetaan uusimpaan valmiiseen panoraamaan, jonka kohdalla ollaan
+		let target = null;
+		for ( let i = idx; i >= Math.max( 0, idx - 3 ); i -- ) {
+			const e = this.cache.get( this.panos[ i ].id );
+			if ( e?.ready ) { target = e; target.s = this.panos[ i ].s; break; }
+		}
+		if ( target && target !== this.current ) {
+			if ( this.previous && this.previous !== target ) this.previous.mesh.visible = false;
+			this.previous = this.current;
+			this.current = target;
+			this.fade = 0;
+			this.copyright = target.meta?.copyright || '';
+		}
+		this.fade = Math.min( 1, this.fade + dt / 0.5 );
+
+		// Ryhmä kääntyy niin, että ajosuunta on -Z
+		this.group.rotation.y = heading;
+		for ( const e of [ this.previous, this.current ] ) {
+			if ( ! e?.mesh ) continue;
+			const m = e.mesh;
+			m.visible = true;
+			// Kuvan keskikohta osoittaa panoraaman heading-suuntaan
+			m.rotation.set( 0, - ( ( e.meta.heading || 0 ) + 90 ) * DEG, 0 );
+			// Pieni liuku eteenpäin antaa liikkeen tunnun panoraamien välillä
+			const ahead = Math.max( 0, Math.min( 12, dist - ( e.s || 0 ) ) ) * 0.5;
+			m.position.set( 0, 0, ahead );
+			m.position.applyAxisAngle( Y_AXIS, - heading );
+		}
+		if ( this.current?.mesh ) this.current.mesh.material.opacity = this.fade;
+		if ( this.previous?.mesh ) {
+			this.previous.mesh.material.opacity = 1;
+			this.previous.mesh.renderOrder = - 2;
+			this.current.mesh.renderOrder = - 1;
+			if ( this.fade >= 1 ) { this.previous.mesh.visible = false; }
+		}
+	}
+
+}

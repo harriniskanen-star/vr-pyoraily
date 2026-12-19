@@ -10,6 +10,7 @@ import {
 	TilesFadePlugin,
 	UnloadTilesPlugin,
 } from '3d-tiles-renderer/plugins';
+import { StreetView } from './streetview.js';
 
 const $ = id => document.getElementById( id );
 const DEG = Math.PI / 180;
@@ -114,10 +115,13 @@ document.body.appendChild( renderer.domElement );
 const SKY = new THREE.Color( 0xa9c8e8 );
 const scene = new THREE.Scene();
 scene.background = SKY;
-scene.fog = new THREE.Fog( SKY, 1500, 6000 );
+const fog = new THREE.Fog( SKY, 1500, 6000 );
+scene.fog = fog;
 
 const camera = new THREE.PerspectiveCamera( 70, window.innerWidth / window.innerHeight, 0.5, 1e6 );
 scene.add( camera );
+const sv = new StreetView( scene );
+const isSV = () => $( 'mode' ).value === 'sv';
 scene.add( new THREE.HemisphereLight( 0xffffff, 0x666666, 3 ) );
 
 // Työpöytätila: hiirellä katselu
@@ -286,7 +290,33 @@ function loadRoute( rawPts, name ) {
 	state.paused = true;
 	updatePauseBtn();
 	setStatus( `${name}: ${( state.route.total / 1000 ).toFixed( 2 )} km. Paina ▶ Aja tai Enter VR.` );
+	state.routeName = name;
+	if ( isSV() ) prepareSV();
 }
+async function prepareSV() {
+	if ( ! state.route ) return;
+	const name = state.routeName;
+	sv.zoom = Number( $( 'svq' ).value );
+	setStatus( 'Haetaan Street View -kuvia reitin varrelta…' );
+	try {
+		const n = await sv.prepareRoute( localStorage.getItem( 'vrbike.key' ), state.route, pointAt,
+			f => setStatus( `Haetaan Street View -kuvia… ${Math.round( f * 100 )} %` ) );
+		if ( ! n ) setStatus( 'Reitiltä ei löytynyt Street View -kuvia.', true );
+		else setStatus( `${name}: ${( state.route.total / 1000 ).toFixed( 2 )} km, ${n} Street View -kuvaa. Paina ▶ Aja tai Enter VR.` );
+	} catch ( err ) {
+		setStatus( 'Street View -haku epäonnistui: ' + err.message, true );
+	}
+}
+$( 'mode' ).value = localStorage.getItem( 'vrbike.mode' ) || '3d';
+$( 'svq' ).value = localStorage.getItem( 'vrbike.svq' ) || '3';
+$( 'mode' ).addEventListener( 'change', () => {
+	localStorage.setItem( 'vrbike.mode', $( 'mode' ).value );
+	if ( isSV() ) prepareSV(); else sv.clear();
+} );
+$( 'svq' ).addEventListener( 'change', () => {
+	localStorage.setItem( 'vrbike.svq', $( 'svq' ).value );
+	if ( isSV() ) prepareSV();
+} );
 
 $( 'speed' ).addEventListener( 'input', e => setSpeed( Number( e.target.value ) ) );
 $( 'eye' ).addEventListener( 'input', e => setEye( Number( e.target.value ) ) );
@@ -392,13 +422,19 @@ renderer.setAnimationLoop( () => {
 		} else {
 			state.eyeH = 400; // korkealla kunnes maa löytyy
 		}
-		placeWorld( p[ 0 ], p[ 1 ], state.eyeH, state.heading );
-		scene.updateMatrixWorld();
-
-		if ( ++ state.rayCounter % 5 === 0 ) sampleGround();
+		if ( isSV() ) {
+			sv.update( state.dist, state.heading, dt );
+		} else {
+			placeWorld( p[ 0 ], p[ 1 ], state.eyeH, state.heading );
+			scene.updateMatrixWorld();
+			if ( ++ state.rayCounter % 5 === 0 ) sampleGround();
+		}
 	}
+	sv.group.visible = isSV();
+	scene.fog = isSV() ? null : fog;
+	if ( tiles ) tiles.group.visible = ! isSV();
 
-	if ( tiles ) {
+	if ( tiles && ! isSV() ) {
 		// three.js kopioi XR-pään asennon ja projektion tavalliseen kameraan, joten käytetään aina sitä.
 		if ( ! tiles.cameras.includes( camera ) ) tiles.setCamera( camera );
 		if ( renderer.xr.isPresenting ) {
@@ -416,12 +452,15 @@ renderer.setAnimationLoop( () => {
 	hudTimer -= dt;
 	if ( hudTimer <= 0 ) {
 		hudTimer = 0.25;
-		const attr = tiles ? tiles.getAttributions().filter( a => a.type === 'string' ).map( a => a.value ).join( ' ' ) : '';
+		const attr = isSV() ? ( sv.copyright || 'Google Street View' ) : tiles ? tiles.getAttributions().filter( a => a.type === 'string' ).map( a => a.value ).join( ' ' ) : '';
 		$( 'attrib' ).textContent = attr;
 		$( 'stats' ).textContent = state.route
 			? `${state.speedKmh.toFixed( 0 )} km/h · ${( state.dist / 1000 ).toFixed( 2 )} / ${( state.route.total / 1000 ).toFixed( 2 )} km`
 			: '';
-		if ( tiles ) {
+		if ( isSV() ) {
+			state.debug = `Street View: ${sv.panos.length} kuvaa reitillä, ${[ ...sv.cache.values() ].filter( e => e.ready ).length} ladattu · kuva ${sv.panos.length ? sv.indexAt( state.dist ) + 1 : 0}`;
+			$( 'debug' ).textContent = state.debug;
+		} else if ( tiles ) {
 			const rt = tiles.lruCache.resourceTracker || tiles.getResourceTracker?.();
 			const mb = rt ? ( rt.getTotalBytes() / 2 ** 20 ).toFixed( 0 ) : '?';
 			state.debug = `Tiiliä ${tiles.visibleTiles.size} näkyvissä, ${tiles.stats.downloading} latautumassa · muisti ${mb} Mt${tiles.lruCache.isFull() ? ' (TÄYSI)' : ''} · maa ${state.groundH === null ? 'EI LÖYDY' : 'ok'} · korkeus ${state.eyeH.toFixed( 0 )} m · tarkkuus ${tiles.errorTarget} · ${state.res ? state.res.map( Math.round ).join( '×' ) : ''}${renderer.xr.isPresenting ? ' VR' : ''}`;
